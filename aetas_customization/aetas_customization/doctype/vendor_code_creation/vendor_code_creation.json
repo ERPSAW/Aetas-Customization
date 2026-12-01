@@ -1,5 +1,6 @@
 {
  "actions": [],
+ "allow_bulk_edit": 1,
  "allow_import": 1,
  "allow_rename": 1,
  "autoname": "naming_series:",
@@ -20,6 +21,7 @@
   "cin_number",
   "gst_number",
   "pan_number",
+  "udmy_no",
   "business_address_section",
   "address_line_1",
   "address_line_2",
@@ -150,11 +152,18 @@
    "fieldname": "is_different_trade_name",
    "fieldtype": "Check",
    "label": "Is Different Trade Name"
+  },
+  {
+   "fieldname": "udmy_no",
+   "fieldtype": "Data",
+   "label": "UDMY No"
   }
  ],
+ "grid_page_length": 50,
  "index_web_pages_for_search": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2025-01-07 18:37:09.113526",
+ "modified": "2026-12-01 10:58:22.467541",
  "modified_by": "Administrator",
  "module": "Aetas Customization",
  "name": "Vendor Code Creation",
@@ -174,6 +183,7 @@
    "write": 1
   }
  ],
+ "row_format": "Dynamic",
  "sort_field": "modified",
  "sort_order": "DESC",
  "states": []
