@@ -11,7 +11,95 @@ def execute(filters=None):
 	return columns, data
 
 
-def get_posting_date_map(serial_names):
+def get_stock_in_range_map(from_date, to_date):
+	"""Return {SERIAL_NO: {"warehouse", "in_stock_until"}} for every serial that was in
+	stock on at least one day from from_date to to_date.
+
+	Replays the Stock Ledger up to to_date, the same source ERPNext's own Stock
+	Ledger report reads. A serial counts when it was in stock as the range opened,
+	or came in during it — so one sold after to_date counts, and so does one bought
+	and sold inside the range. Keys are upper case because the legacy serial_no text
+	field is free text and MariaDB matched it case-insensitively.
+
+	warehouse is where the serial last landed; in_stock_until is to_date when it is
+	still in stock then, else the day it last went out, so its age stops there.
+
+	A serial sits on a ledger row in one of two ways, never both: entries posted
+	before Serial and Batch Bundles carry the serial in the plain serial_no text
+	field, later ones through the bundle. Each serial moves one unit, in the
+	direction of actual_qty.
+
+	A Material Transfer posts an outward and an inward row at the same moment; they
+	net to zero, and the warehouse is taken from the inward side.
+	"""
+
+	moves = []
+
+	for row in frappe.db.sql("""
+		SELECT
+			sbe.serial_no AS serial_no,
+			sle.warehouse AS warehouse,
+			sle.actual_qty AS actual_qty,
+			TIMESTAMP(sle.posting_date, sle.posting_time) AS posting_datetime,
+			sle.creation AS creation
+		FROM `tabStock Ledger Entry` sle
+		INNER JOIN `tabSerial and Batch Entry` sbe ON sbe.parent = sle.serial_and_batch_bundle
+		WHERE sle.is_cancelled = 0
+		AND sle.posting_date <= %(to_date)s
+		AND IFNULL(sle.serial_and_batch_bundle, '') != ''
+		AND sle.actual_qty != 0
+	""", {"to_date": to_date}, as_dict=True):
+		moves.append((row.posting_datetime, row.creation, row.serial_no.upper(), row.actual_qty, row.warehouse))
+
+	for row in frappe.db.sql("""
+		SELECT
+			serial_no AS serial_nos,
+			warehouse,
+			actual_qty,
+			TIMESTAMP(posting_date, posting_time) AS posting_datetime,
+			creation
+		FROM `tabStock Ledger Entry`
+		WHERE is_cancelled = 0
+		AND posting_date <= %(to_date)s
+		AND IFNULL(serial_no, '') != ''
+		AND actual_qty != 0
+	""", {"to_date": to_date}, as_dict=True):
+		for sn in row.serial_nos.split("\n"):
+			if sn.strip():
+				moves.append((row.posting_datetime, row.creation, sn.strip().upper(), row.actual_qty, row.warehouse))
+
+	moves.sort(key=lambda move: (move[0], move[1]))
+
+	from_date, to_date = getdate(from_date), getdate(to_date)
+	qty, warehouses, last_move_dates, in_range = {}, {}, {}, set()
+
+	for posting_datetime, _creation, sn, actual_qty, warehouse in moves:
+		move_date = getdate(posting_datetime)
+		qty_before = qty.get(sn, 0)
+		qty[sn] = qty_before + (1 if actual_qty > 0 else -1)
+		last_move_dates[sn] = move_date
+
+		if actual_qty > 0:
+			warehouses[sn] = warehouse
+
+		# In stock as this in-range day began, or after this move
+		if move_date >= from_date and (qty_before > 0 or qty[sn] > 0):
+			in_range.add(sn)
+
+	stock = {}
+	for sn, balance in qty.items():
+		# Still in stock at the end: it was in stock through the whole range
+		if balance > 0 or sn in in_range:
+			stock[sn] = frappe._dict(
+				warehouse=warehouses.get(sn),
+				in_stock_until=to_date if balance > 0 else last_move_dates[sn],
+				left_stock=balance <= 0,
+			)
+
+	return stock
+
+
+def get_posting_date_map(serial_names, as_on_date=None):
 	"""Return {serial_no: posting_date} for the start of each serial's current stint in stock.
 
 	The posting date comes from the Serial and Batch Bundle, whose posting_datetime
@@ -30,12 +118,18 @@ def get_posting_date_map(serial_names):
 	erpnext/stock/doctype/stock_entry/stock_entry.py) — both stamped with the same
 	posting_datetime. Summed together they net to zero, the running qty never dips,
 	and the serial keeps ageing from its original receipt.
+
+	With as_on_date, movements after that day are ignored, so the stint is the one
+	the serial was in on that day.
 	"""
 
 	posting_dates = {}
 
 	if not serial_names:
 		return posting_dates
+
+	bundle_condition = "AND DATE(sbb.posting_datetime) <= %(as_on_date)s" if as_on_date else ""
+	legacy_condition = "AND parent.posting_date <= %(as_on_date)s" if as_on_date else ""
 
 	# 1) Serial and Batch Bundle (ERPNext v15 default)
 	bundle_rows = frappe.db.sql("""
@@ -51,6 +145,7 @@ def get_posting_date_map(serial_names):
 			AND sbb.is_cancelled = 0
 			AND sbb.type_of_transaction IN ('Inward', 'Outward')
 			AND sbb.posting_datetime IS NOT NULL
+			{bundle_condition}
 			GROUP BY sbe.serial_no, sbb.posting_datetime
 		),
 		walk AS (
@@ -71,7 +166,7 @@ def get_posting_date_map(serial_names):
 		FROM walk
 		WHERE qty_after > 0 AND qty_before <= 0
 		GROUP BY serial_no
-	""", {"serial_names": serial_names}, as_dict=True)
+	""".format(bundle_condition=bundle_condition), {"serial_names": serial_names, "as_on_date": as_on_date}, as_dict=True)
 
 	for row in bundle_rows:
 		posting_dates[row.serial_no] = getdate(row.posting_datetime)
@@ -98,7 +193,8 @@ def get_posting_date_map(serial_names):
 				WHERE child.docstatus = 1
 				AND child.serial_no IS NOT NULL
 				AND child.serial_no != ''
-			""".format(child_dt=child_dt, parent_dt=parent_dt), as_dict=True)
+				{legacy_condition}
+			""".format(child_dt=child_dt, parent_dt=parent_dt, legacy_condition=legacy_condition), {"as_on_date": as_on_date}, as_dict=True)
 
 			missing_set = set(missing)
 
@@ -121,9 +217,10 @@ def get_posting_date_map(serial_names):
 	return posting_dates
 
 
-def get_serial_entries_map(serial_nos):
+def get_serial_entries_map(serial_nos, as_on_date=None):
 	"""Return {serial_no: [entry, ...]} for every Purchase Invoice, Debit Note and
-	Consignment Material Receipt the serial appears on, oldest first.
+	Consignment Material Receipt the serial appears on, oldest first. With
+	as_on_date, vouchers posted after that day are left out.
 
 	Entries are ordered by the voucher's own posting_date/posting_time, so a
 	backdated document sits where it happened, not where it was keyed in.
@@ -151,7 +248,7 @@ def get_serial_entries_map(serial_nos):
 		SELECT
 			pi.name AS voucher_no,
 			IF(pi.is_return = 1, 'Return', 'Purchase') AS entry_type,
-			pi.update_stock AS is_inward,
+			IF(pi.is_return = 1, 0, pi.update_stock) AS is_inward,
 			TIMESTAMP(pi.posting_date, pi.posting_time) AS posting_datetime,
 			pi.creation AS creation,
 			pii.item_code AS item_code,
@@ -163,12 +260,14 @@ def get_serial_entries_map(serial_nos):
 		INNER JOIN `tabPurchase Invoice` pi ON pi.name = pii.parent
 		WHERE pi.docstatus = 1
 		AND (IFNULL(pii.serial_no, '') != '' OR IFNULL(pii.serial_and_batch_bundle, '') != '')
-	""", as_dict=True)
+		{as_on_condition}
+	""".format(as_on_condition="AND pi.posting_date <= %(as_on_date)s" if as_on_date else ""),
+		{"as_on_date": as_on_date}, as_dict=True)
 
-	consignment_rows = frappe.db.sql("""
+	receipt_rows = frappe.db.sql("""
 		SELECT
 			se.name AS voucher_no,
-			'Consignment' AS entry_type,
+			IF(se.type_of_stocks = 'Consignment', 'Consignment', 'Own Purchase') AS entry_type,
 			1 AS is_inward,
 			TIMESTAMP(se.posting_date, se.posting_time) AS posting_datetime,
 			se.creation AS creation,
@@ -181,11 +280,13 @@ def get_serial_entries_map(serial_nos):
 		INNER JOIN `tabStock Entry` se ON se.name = sed.parent
 		WHERE se.docstatus = 1
 		AND se.stock_entry_type = 'Material Receipt'
-		AND se.type_of_stocks = 'Consignment'
+		AND se.type_of_stocks IN ('Consignment', 'Own Purchase goods')
 		AND (IFNULL(sed.serial_no, '') != '' OR IFNULL(sed.serial_and_batch_bundle, '') != '')
-	""", as_dict=True)
+		{as_on_condition}
+	""".format(as_on_condition="AND se.posting_date <= %(as_on_date)s" if as_on_date else ""),
+		{"as_on_date": as_on_date}, as_dict=True)
 
-	for row in purchase_rows + consignment_rows:
+	for row in purchase_rows + receipt_rows:
 		row_serials = {sn.strip().upper() for sn in (row.serial_no or "").split("\n") if sn.strip()}
 		row_serials.update(sn.upper() for sn in bundle_serials.get(row.bundle, []))
 
@@ -203,25 +304,68 @@ def get_serial_entries_map(serial_nos):
 def get_data(filters):
 	data = []
 
+	# With a date range the report shows every serial that was in stock on at least
+	# one day of it, whatever the serial's status is today; without one, the stock
+	# on hand now. A single date is read as a one-day range, and To Date alone runs
+	# to today.
 	from_date = filters.get("from_date")
 	to_date = filters.get("to_date")
 
-	if from_date and to_date and from_date > to_date:
+	if from_date and to_date and getdate(from_date) > getdate(to_date):
 		frappe.throw("From Date cannot be greater than To Date")
 
-	serial_nos = frappe.db.get_all("Serial No", filters={"status": "Active"}, fields=['*'], order_by="creation asc")
+	if from_date and not to_date:
+		to_date = frappe.utils.today()
+	elif to_date and not from_date:
+		from_date = to_date
+
+	# Status, value and dates are read as they stood on To Date
+	as_on_date = to_date
+	serial_no_filters = {}
+
+	if to_date:
+		stock_in_range_map = get_stock_in_range_map(from_date, to_date)
+
+		if not stock_in_range_map:
+			return data
+
+		serial_no_filters["name"] = ["in", list(stock_in_range_map)]
+	else:
+		serial_no_filters["status"] = "Active"
+
+	if filters.get("serial_no"):
+		serial_no_filters["name"] = filters.get("serial_no")
+
+	serial_nos = frappe.db.get_all("Serial No", filters=serial_no_filters, fields=['*'], order_by="creation asc")
+
+	if to_date:
+		# The Serial No master only knows where the serial is today
+		serial_nos = [serial_no for serial_no in serial_nos if serial_no.name.upper() in stock_in_range_map]
+		for serial_no in serial_nos:
+			stock = stock_in_range_map[serial_no.name.upper()]
+			serial_no.warehouse = stock.warehouse
+			serial_no.in_stock_until = stock.in_stock_until
+			serial_no.left_stock = stock.left_stock
 
 	if not serial_nos:
 		return data
 
-	# Posting date drives this report — both the date shown and the date range
-	# filtered on. Serials with no resolvable inward voucher fall back to
-	# creation so they are never silently dropped from the balance.
-	posting_date_map = get_posting_date_map([serial_no.name for serial_no in serial_nos])
-	serial_entries_map = get_serial_entries_map(serial_nos)
+	# Posting date is the day the serial last came into stock. Serials with no
+	# resolvable inward voucher fall back to creation so they are never silently
+	# dropped from the balance.
+	posting_date_map = get_posting_date_map([serial_no.name for serial_no in serial_nos], as_on_date)
+	serial_entries_map = get_serial_entries_map(serial_nos, as_on_date)
 
 	for serial_no in serial_nos:
 		entries = serial_entries_map.get(serial_no.name, [])
+
+		# A serial that left stock inside the range is shown as it was while still
+		# in stock: the Debit Note that sent it back, and anything after, is skipped.
+		if serial_no.left_stock:
+			entries = [
+				entry for entry in entries
+				if entry.entry_type != "Return" and getdate(entry.posting_datetime) <= serial_no.in_stock_until
+			]
 
 		# Status, value and MRP follow the latest voucher by posting date: a
 		# Purchase Invoice makes the serial Paid, but a Debit Note followed by a
@@ -241,20 +385,11 @@ def get_data(filters):
 
 		serial_no.posting_date = posting_date or getdate(serial_no.creation)
 
-	if from_date and to_date:
-		serial_nos = [
-			serial_no for serial_no in serial_nos
-			if getdate(from_date) <= serial_no.posting_date <= getdate(to_date)
-		]
-
-		if not serial_nos:
-			return data
-
 	serial_nos.sort(key=lambda serial_no: serial_no.posting_date, reverse=True)
 
 	item_codes = [serial_no.item_code for serial_no in serial_nos]
 
-	item_details = frappe.db.get_all("Item", filters={"item_code": ["in", item_codes]}, fields=["name", "item_group", "stock_uom", "mrp"])
+	item_details = frappe.db.get_all("Item", filters={"item_code": ["in", item_codes]}, fields=["name", "item_group", "stock_uom", "mrp", "brand"])
 	item_map = {item['name']: item for item in item_details}
 
 	for serial_no in serial_nos:
@@ -278,11 +413,16 @@ def get_data(filters):
 		# STATUS LOGIC
 		# -------------------------
 
-		# The latest voucher by posting date decides: Purchase Invoice → Paid,
-		# Consignment Material Receipt → Consignment, Debit Note → returned, no status.
+		# MontBlanc stock is always Paid, whatever voucher brought it in.
+		# Otherwise the latest voucher by posting date decides: Purchase Invoice or
+		# Own Purchase Material Receipt → Paid, Consignment Material Receipt →
+		# Consignment, Debit Note → returned, no status.
 		latest_entry = serial_no.latest_entry
+		brand = (item_map.get(item_code, {}).get("brand") or "").lower()
 
-		if latest_entry and latest_entry.entry_type == "Purchase":
+		if brand == "montblanc":
+			status = "Paid"
+		elif latest_entry and latest_entry.entry_type in ("Purchase", "Own Purchase"):
 			status = "Paid"
 		elif latest_entry and latest_entry.entry_type == "Consignment":
 			status = "Consignment"
@@ -335,10 +475,11 @@ def get_data(filters):
 		stock_uom = item_data.get("stock_uom", "")
 
 		# Calculate stock age from the posting date, so backdated receipts age
-		# from when the stock actually arrived
+		# from when the stock actually arrived, up to the end of the range or the
+		# day the serial left stock inside it
 		posting_date = serial_no.posting_date
-		today_date = datetime.strptime(frappe.utils.today(), '%Y-%m-%d').date()
-		stock_age = (today_date - posting_date).days
+		age_until = serial_no.in_stock_until or datetime.strptime(frappe.utils.today(), '%Y-%m-%d').date()
+		stock_age = (age_until - posting_date).days
 
 		# Build the row for each serial number
 		row = {
