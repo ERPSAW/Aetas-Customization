@@ -1,5 +1,6 @@
 {
  "actions": [],
+ "allow_bulk_edit": 1,
  "allow_rename": 1,
  "autoname": "AAPR-.#####",
  "creation": "2024-08-09 12:13:26.340718",
@@ -88,6 +89,7 @@
   {
    "fieldname": "total_paid",
    "fieldtype": "Float",
+   "hidden": 1,
    "label": "Total Paid So Far",
    "read_only": 1
   },
@@ -117,8 +119,9 @@
   }
  ],
  "index_web_pages_for_search": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2026-04-10 10:42:52.347247",
+ "modified": "2026-12-01 10:59:05.795728",
  "modified_by": "Administrator",
  "module": "Aetas Customization",
  "name": "Aetas Advance Payment Receipt",

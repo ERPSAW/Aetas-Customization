@@ -1,5 +1,6 @@
 {
  "actions": [],
+ "allow_bulk_edit": 1,
  "allow_rename": 1,
  "creation": "2025-01-02 12:35:23.329577",
  "default_view": "List",
@@ -17,7 +18,8 @@
   "purchase_order",
   "supplier",
   "section_break_ragf",
-  "serial_no"
+  "serial_no",
+  "mrp"
  ],
  "fields": [
   {
@@ -87,13 +89,20 @@
    "fieldname": "supplier",
    "fieldtype": "Data",
    "label": "Supplier"
+  },
+  {
+   "fieldname": "mrp",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "MRP"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "istable": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2025-12-30 19:28:34.062501",
+ "modified": "2026-12-01 10:53:18.763634",
  "modified_by": "Administrator",
  "module": "Aetas Customization",
  "name": "MRN Item",
