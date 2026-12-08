@@ -20,6 +20,7 @@
   "cin_number",
   "gst_number",
   "pan_number",
+  "udmy_no",
   "business_address_section",
   "address_line_1",
   "address_line_2",
@@ -150,11 +151,17 @@
    "fieldname": "is_different_trade_name",
    "fieldtype": "Check",
    "label": "Is Different Trade Name"
+  },
+  {
+   "fieldname": "udmy_no",
+   "fieldtype": "Data",
+   "label": "UDMY No"
   }
  ],
+ "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2025-01-07 18:37:09.113526",
+ "modified": "2026-12-08 17:14:54.146176",
  "modified_by": "Administrator",
  "module": "Aetas Customization",
  "name": "Vendor Code Creation",
@@ -174,6 +181,7 @@
    "write": 1
   }
  ],
+ "row_format": "Dynamic",
  "sort_field": "modified",
  "sort_order": "DESC",
  "states": []

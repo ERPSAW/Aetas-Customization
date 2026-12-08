@@ -1,176 +1,45 @@
-# # Copyright (c) 2026, Aetas Retail and contributors
-# # For license information, please see license.txt
-
-# import frappe
-# from frappe import _
-
-
-# def execute(filters=None):
-# 	filters = filters or {}
-# 	columns = get_columns()
-# 	data = get_data(filters)
-# 	return columns, data
-
-
-# def get_columns():
-# 	return [
-# 		{
-# 			"label": _("Sr. No."),
-# 			"fieldname": "sr_no",
-# 			"fieldtype": "Int",
-# 			"width": 60,
-# 		},
-# 		{
-# 			"label": _("Store Name"),
-# 			"fieldname": "store_name",
-# 			"fieldtype": "Data",
-# 			"width": 160,
-# 		},
-# 		{
-# 			"label": _("Invoice No."),
-# 			"fieldname": "invoice_no",
-# 			"fieldtype": "Link",
-# 			"options": "Sales Invoice",
-# 			"width": 140,
-# 		},
-# 		{
-# 			"label": _("Invoice Date"),
-# 			"fieldname": "invoice_date",
-# 			"fieldtype": "Date",
-# 			"width": 100,
-# 		},
-# 		{
-# 			"label": _("Invoice Amount"),
-# 			"fieldname": "invoice_amount",
-# 			"fieldtype": "Currency",
-# 			"width": 130,
-# 		},
-# 		{
-# 			"label": _("Brand"),
-# 			"fieldname": "brand",
-# 			"fieldtype": "Data",
-# 			"width": 120,
-# 		},
-# 		{
-# 			"label": _("Mobile No."),
-# 			"fieldname": "mobile_no",
-# 			"fieldtype": "Data",
-# 			"width": 120,
-# 		},
-# 		{
-# 			"label": _("Email ID"),
-# 			"fieldname": "email_id",
-# 			"fieldtype": "Data",
-# 			"width": 160,
-# 		},
-# 		{
-# 			"label": _("Certificate No."),
-# 			"fieldname": "certificate_no",
-# 			"fieldtype": "Link",
-# 			"options": "Sales Invoice Insurance",
-# 			"width": 160,
-# 		},
-# 		{
-# 			"label": _("Premium"),
-# 			"fieldname": "premium",
-# 			"fieldtype": "Currency",
-# 			"width": 110,
-# 		},
-# 		{
-# 			"label": _("Certificate Sent"),
-# 			"fieldname": "certificate_sent",
-# 			"fieldtype": "Data",
-# 			"width": 120,
-# 		},
-# 	]
-
-
-# def get_data(filters):
-# 	conditions, values = get_conditions(filters)
-
-# 	query = """
-# 		SELECT
-# 			sii.name AS certificate_no,
-# 			si.custom_boutique AS store_name,
-# 			sii.sales_invoice AS invoice_no,
-# 			sii.invoice_date AS invoice_date,
-# 			sii.invoice_amount AS invoice_amount,
-# 			sii.brand AS brand,
-# 			sii.mobile_no AS mobile_no,
-# 			sii.email_id AS email_id,
-# 			sii.premium_amount AS premium,
-# 			sii.certificate_sent AS certificate_sent
-# 		FROM `tabSales Invoice Insurance` sii
-# 		LEFT JOIN `tabSales Invoice` si ON si.name = sii.sales_invoice
-# 		WHERE 1=1 {conditions}
-# 		ORDER BY sii.invoice_date ASC, sii.name ASC
-# 	""".format(conditions=conditions)
-
-# 	rows = frappe.db.sql(query, values, as_dict=True)
-
-# 	for idx, row in enumerate(rows, start=1):
-# 		row["sr_no"] = idx
-
-# 	return rows
-
-
-# def get_conditions(filters):
-# 	conditions = []
-# 	values = {}
-
-# 	if filters.get("from_date"):
-# 		conditions.append("sii.invoice_date >= %(from_date)s")
-# 		values["from_date"] = filters["from_date"]
-
-# 	if filters.get("to_date"):
-# 		conditions.append("sii.invoice_date <= %(to_date)s")
-# 		values["to_date"] = filters["to_date"]
-
-# 	if filters.get("store"):
-# 		conditions.append("si.custom_boutique = %(store)s")
-# 		values["store"] = filters["store"]
-
-# 	if filters.get("brand"):
-# 		conditions.append("sii.brand = %(brand)s")
-# 		values["brand"] = filters["brand"]
-
-# 	if filters.get("certificate_sent"):
-# 		conditions.append("sii.certificate_sent = %(certificate_sent)s")
-# 		values["certificate_sent"] = filters["certificate_sent"]
-
-# 	condition_str = ""
-# 	if conditions:
-# 		condition_str = " AND " + " AND ".join(conditions)
-
-# 	return condition_str, values
-
-
-
-
-
 # Copyright (c) 2026, Aetas Retail and contributors
 # For license information, please see license.txt
 
+"""
+Watch Insurance Report: one block per premium Journal Entry.
+
+Premium is funded by Journal Entries made from the "Watch Insurance Policy
+Premium" template. Each funding date opens a block, one bold row:
+
+	Store Name = "Journal Entry: <names>", Invoice No. = JE date,
+	Invoice Amount = JE amount, Premium = Top Up, Premium Balance = Final amount;
+	each amount's name is shown in the cell to its left (report .js formatter)
+	  then the invoices dated from this JE's date up to (not including) the next JE's
+	  date, each with its premium and the running premium balance
+
+- Top Up = the balance left at the end of the previous block (negative when
+  the previous block used more premium than it was funded with). The first
+  block's top up is 0.
+- Final amount = JE amount + Top Up; it is the opening balance of the block.
+- Journal Entries posted on the same date are one block, amounts added.
+- Invoices dated before the first Journal Entry are not shown.
+- Invoices with a submitted return (credit note) against them are not counted.
+
+Balances are always worked out over every block and invoice, so the From /
+To / Store / Brand / Certificate filters only choose which rows are shown;
+they never change the top up, final amount or running balance.
+"""
+
 import frappe
 from frappe import _
-from frappe.utils import flt
+from frappe.utils import flt, getdate
+
+JE_TEMPLATE = "Watch Insurance Policy Premium"
 
 
 def execute(filters=None):
-	filters = filters or {}
-	columns = get_columns()
-	data = get_data(filters)
-	return columns, data
+	filters = frappe._dict(filters or {})
+	return get_columns(), get_data(filters)
 
 
 def get_columns():
 	return [
-		# {
-		# 	"label": _("Sr. No."),
-		# 	"fieldname": "sr_no",
-		# 	"fieldtype": "Int",
-		# 	"width": 60,
-		# },
 		{
 			"label": _("Store Name"),
 			"fieldname": "store_name",
@@ -240,65 +109,37 @@ def get_columns():
 			"width": 130,
 		},
 	]
-#new
-def get_total_premium_credit(): 
-	"""
-	Sum of Total Credit across all submitted Journal Entries created from the
-	'Watch Insurance Policy Premium' template — this is the total premium
-	amount ever funded, before any certificate's premium is deducted from it.
-	"""
-	total = frappe.db.sql(
-		"""
-		SELECT COALESCE(SUM(total_credit), 0)
-		FROM `tabJournal Entry`
-		WHERE from_template = %(template)s
-		AND docstatus = 1
-		""",
-		{"template": "Watch Insurance Policy Premium"},
+
+
+def get_funding_blocks():
+	"""Submitted premium Journal Entries grouped by posting date, oldest first:
+	[{"date", "amount", "journal_entries": [names]}]."""
+	entries = frappe.get_all(
+		"Journal Entry",
+		filters={"from_template": JE_TEMPLATE, "docstatus": 1},
+		fields=["name", "posting_date", "total_credit"],
+		order_by="posting_date asc, creation asc",
 	)
-	return flt(total[0][0]) if total else 0.0
 
-# def get_data(filters):
-# 	conditions, values = get_conditions(filters)
+	blocks = []
+	for je in entries:
+		if blocks and blocks[-1]["date"] == je.posting_date:
+			blocks[-1]["amount"] += flt(je.total_credit)
+			blocks[-1]["journal_entries"].append(je.name)
+		else:
+			blocks.append({
+				"date": je.posting_date,
+				"amount": flt(je.total_credit),
+				"journal_entries": [je.name],
+			})
+	return blocks
 
-# 	query = """
-# 		SELECT
-# 			sii.name AS certificate_no,
-# 			si.custom_boutique AS store_name,
-# 			sii.sales_invoice AS invoice_no,
-# 			sii.invoice_date AS invoice_date,
-# 			sii.invoice_amount AS invoice_amount,
-# 			sii.brand AS brand,
-# 			sii.mobile_no AS mobile_no,
-# 			sii.email_id AS email_id,
-# 			sii.premium_amount AS premium,
-# 			sii.certificate_sent AS certificate_sent
-# 		FROM `tabSales Invoice Insurance` sii
-# 		LEFT JOIN `tabSales Invoice` si ON si.name = sii.sales_invoice
-# 		WHERE 1=1 {conditions}
-# 		ORDER BY sii.invoice_date ASC, sii.name ASC
-# 	""".format(conditions=conditions)
 
-# 	rows = frappe.db.sql(query, values, as_dict=True)
-
-# 	# Running balance: start from the total premium ever funded (sum of
-# 	# Total Credit on Journal Entries made off the "Watch Insurance Policy
-# 	# Premium" template), then subtract each certificate's premium in the
-# 	# same order the report is already sorted — so the last row shows what's
-# 	# actually left.
-# 	balance = get_total_premium_credit()
-
-# 	for idx, row in enumerate(rows, start=1):
-# 		row["sr_no"] = idx
-# 		balance -= flt(row.get("premium"))
-# 		row["premium_balance"] = balance
-
-# 	return rows
-
-def get_data(filters):
-	conditions, values = get_conditions(filters)
-
-	query = """
+def get_certificates():
+	"""Every insurance certificate on a submitted, non-return invoice that has no
+	submitted return against it, oldest invoice first."""
+	return frappe.db.sql(
+		"""
 		SELECT
 			sii.name AS certificate_no,
 			si.custom_boutique AS store_name,
@@ -311,69 +152,97 @@ def get_data(filters):
 			sii.premium_amount AS premium,
 			sii.certificate_sent AS certificate_sent
 		FROM `tabSales Invoice Insurance` sii
-		LEFT JOIN `tabSales Invoice` si ON si.name = sii.sales_invoice
-		WHERE 1=1 {conditions}
+		INNER JOIN `tabSales Invoice` si ON si.name = sii.sales_invoice
+		WHERE si.docstatus = 1
+			AND si.is_return = 0
+			AND NOT EXISTS (
+				SELECT 1 FROM `tabSales Invoice` ret
+				WHERE ret.return_against = si.name
+					AND ret.is_return = 1
+					AND ret.docstatus = 1
+			)
 		ORDER BY sii.invoice_date ASC, sii.name ASC
-	""".format(conditions=conditions)
+		""",
+		as_dict=True,
+	)
 
-	rows = frappe.db.sql(query, values, as_dict=True)
 
-	# Running balance: start from the total premium ever funded (sum of
-	# Total Credit on Journal Entries made off the "Watch Insurance Policy
-	# Premium" template), then subtract each certificate's premium in the
-	# same order the report is already sorted — so the last row shows what's
-	# actually left.
-	total_funded = get_total_premium_credit()
-	balance = total_funded
+def get_data(filters):
+	blocks = get_funding_blocks()
+	if not blocks:
+		return []
 
-	for idx, row in enumerate(rows, start=1):
-		# row["sr_no"] = idx
-		balance -= flt(row.get("premium"))
-		row["premium_balance"] = balance
+	certificates = get_certificates()
+	from_date = getdate(filters.from_date) if filters.get("from_date") else None
+	to_date = getdate(filters.to_date) if filters.get("to_date") else None
 
-	opening_row = {
-		"sr_no": None,
-		"store_name": "",
-		"invoice_no": None,
-		"invoice_date": None,
-		"invoice_amount": None,
-		"brand": "",
-		"mobile_no": "",
-		"email_id": "",
-		"certificate_no": None,
-		"premium": None,
-		"premium_balance": total_funded,
-		"certificate_sent": "",
-	}
+	data = []
+	top_up = 0.0
+	idx = 0  # next certificate to place
 
-	return [opening_row] + rows
+	for i, block in enumerate(blocks):
+		start = block["date"]
+		end = blocks[i + 1]["date"] if i + 1 < len(blocks) else None  # exclusive
 
-def get_conditions(filters):
-	conditions = []
-	values = {}
+		# Invoices before the first Journal Entry are not shown or counted.
+		while idx < len(certificates) and getdate(certificates[idx].invoice_date) < start:
+			idx += 1
 
-	if filters.get("from_date"):
-		conditions.append("sii.invoice_date >= %(from_date)s")
-		values["from_date"] = filters["from_date"]
+		final_amount = block["amount"] + top_up
+		balance = final_amount
+		rows = []
+		while idx < len(certificates):
+			cert = certificates[idx]
+			if end and getdate(cert.invoice_date) >= end:
+				break
+			balance -= flt(cert.premium)
+			cert["premium_balance"] = balance
+			if row_matches(cert, filters, from_date, to_date):
+				rows.append(cert)
+			idx += 1
 
-	if filters.get("to_date"):
-		conditions.append("sii.invoice_date <= %(to_date)s")
-		values["to_date"] = filters["to_date"]
+		if block_in_range(start, end, from_date, to_date):
+			data.extend(je_rows(block, top_up, final_amount))
+			data.extend(rows)
 
-	if filters.get("store"):
-		conditions.append("si.custom_boutique = %(store)s")
-		values["store"] = filters["store"]
+		# What is left (or overspent) carries into the next block.
+		top_up = balance
 
-	if filters.get("brand"):
-		conditions.append("sii.brand = %(brand)s")
-		values["brand"] = filters["brand"]
+	return data
 
-	if filters.get("certificate_sent"):
-		conditions.append("sii.certificate_sent = %(certificate_sent)s")
-		values["certificate_sent"] = filters["certificate_sent"]
 
-	condition_str = ""
-	if conditions:
-		condition_str = " AND " + " AND ".join(conditions)
+def je_rows(block, top_up, final_amount):
+	"""The block's header: one row in the report's own columns."""
+	return [{
+		"is_je_row": 1,
+		"store_name": _("Journal Entry: {0}").format(", ".join(block["journal_entries"])),
+		"journal_entries": block["journal_entries"],  # shown as links by the .js formatter
+		"je_date": block["date"],
+		"invoice_amount": block["amount"],
+		"premium": top_up,
+		"premium_balance": final_amount,
+	}]
 
-	return condition_str, values
+
+def block_in_range(start, end, from_date, to_date):
+	"""The block's period [start, end) overlaps the From / To filter."""
+	if to_date and start > to_date:
+		return False
+	if from_date and end and end <= from_date:
+		return False
+	return True
+
+
+def row_matches(cert, filters, from_date, to_date):
+	invoice_date = getdate(cert.invoice_date)
+	if from_date and invoice_date < from_date:
+		return False
+	if to_date and invoice_date > to_date:
+		return False
+	if filters.get("store") and cert.store_name != filters.store:
+		return False
+	if filters.get("brand") and cert.brand != filters.brand:
+		return False
+	if filters.get("certificate_sent") and cert.certificate_sent != filters.certificate_sent:
+		return False
+	return True

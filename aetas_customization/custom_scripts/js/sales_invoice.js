@@ -99,7 +99,15 @@ function propagate_cost_center_to_items(frm) {
 }
 
 frappe.ui.form.on('Sales Invoice', {
-	redeem_loyalty_points: function (frm) { rebuild_payment_split(frm); },
+	// redeem_loyalty_points: function (frm) { rebuild_payment_split(frm); },
+	redeem_loyalty_points: async function (frm) {
+		if (!frm.doc.redeem_loyalty_points) {
+			// Unticked: clear old values so re-ticking starts fresh.
+			await frm.set_value("loyalty_points", 0);
+			await frm.set_value("loyalty_amount", 0);
+		}
+		rebuild_payment_split(frm);
+	},
 	loyalty_amount: function (frm) { rebuild_payment_split(frm); },
 	advances_add: function (frm) { rebuild_payment_split(frm); },
 	advances_remove: function (frm) { rebuild_payment_split(frm); },
@@ -166,6 +174,16 @@ frappe.ui.form.on('Sales Invoice', {
 	},
 
 	refresh: function (frm) {
+// Rebuild the split after ERPNext's "Get Advances Received" has filled the table.
+		if (frm.cscript.get_advances && !frm.cscript.__get_advances_wrapped) {
+			const original_get_advances = frm.cscript.get_advances;
+			frm.cscript.get_advances = function (...args) {
+				const result = original_get_advances.apply(this, args);
+				Promise.resolve(result).then(() => rebuild_payment_split(frm));
+				return result;
+			};
+			frm.cscript.__get_advances_wrapped = true;
+		}
 		propagate_cost_center_to_items(frm);
 
 		frm.set_query('custom_aetas_coupon_code', function () {
@@ -326,17 +344,76 @@ frappe.ui.form.on('Sales Invoice', {
 				}
 			});
 		}
-
-		if (!frm.is_new() && frm.doc.docstatus === 1 && frm.doc.outstanding_amount > 0) {
+		//Old: Without fetch the outstanding amount
+		// if (!frm.is_new() && frm.doc.docstatus === 1 && frm.doc.outstanding_amount > 0 && !is_payment_split_complete(frm)) {
+		// 	frm.add_custom_button(__("Generate Payment Link"), function () {
+		// 		frappe.prompt(
+		// 			[{
+		// 				fieldname: "amount",
+		// 				fieldtype: "Currency",
+		// 				label: __("Amount (INR)"),
+		// 				reqd: 1,
+		// 			}],
+		// 			function (values) {
+		// 				frappe.call({
+		// 					method: "aetas_customization.aetas_customization.overrides.sales_invoice.generate_payment_link_for_invoice",
+		// 					args: {
+		// 						si_name: frm.doc.name,
+		// 						amount: values.amount,
+		// 					},
+		// 					freeze: true,
+		// 					freeze_message: __("Generating payment link…"),
+		// 					callback: function (r) {
+		// 						if (r.message && r.message.link_url) {
+		// 							frappe.msgprint({
+		// 								title: __("Payment Link Generated"),
+		// 								message: __(
+		// 									"<b>Link:</b> <a href='{0}' target='_blank'>{0}</a><br>"
+		// 									+ "<b>Amount:</b> {1}<br>"
+		// 									+ "<b>Expires:</b> {2}",
+		// 									[
+		// 										r.message.link_url,
+		// 										format_currency(r.message.amount, "INR"),
+		// 										r.message.expire_by || "—",
+		// 									]
+		// 								),
+		// 								indicator: "green",
+		// 							});
+		// 						}
+		// 					},
+		// 				});
+		// 			},
+		// 			__("Generate Payment Link"),
+		// 			__("Generate")
+		// 		);
+		// 	}, __("Razorpay"));
+		// }
+		if (!frm.is_new() && frm.doc.docstatus === 1 && frm.doc.outstanding_amount > 0 && !is_payment_split_complete(frm)) {
 			frm.add_custom_button(__("Generate Payment Link"), function () {
+				// NEW: unpaid amount from the blank split row (fallback: invoice outstanding)
+				const remaining_row = (frm.doc[PAYMENT_SPLIT_FIELD] || []).find(r => !r.mode_of_payment);
+				const outstanding = remaining_row ? flt(remaining_row.amount) : flt(frm.doc.outstanding_amount);
+
 				frappe.prompt(
 					[{
 						fieldname: "amount",
 						fieldtype: "Currency",
 						label: __("Amount (INR)"),
 						reqd: 1,
+						default: outstanding, // NEW
 					}],
 					function (values) {
+						// NEW: block amounts above the outstanding
+						if (flt(values.amount) > outstanding) {
+							frappe.msgprint({
+								title: __("Amount Too High"),
+								indicator: "red",
+								message: __("Amount {0} cannot be more than the outstanding amount {1}.",
+									[format_currency(values.amount, "INR"), format_currency(outstanding, "INR")]),
+							});
+							return;
+						}
+
 						frappe.call({
 							method: "aetas_customization.aetas_customization.overrides.sales_invoice.generate_payment_link_for_invoice",
 							args: {
@@ -489,64 +566,170 @@ frappe.ui.form.on('Sales Invoice Item', {
 //     }
 // });
 
+//old
+// function rebuild_payment_split(frm) {
+// 	frappe.call({
+// 		method: "aetas_customization.aetas_customization.overrides.sales_invoice.build_payment_split_rows",
+// 		args: {
+// 			advances: (frm.doc.advances || []).map(a => ({
+// 				reference_name: a.reference_name,
+// 				allocated_amount: a.allocated_amount
+// 			})),
+// 			grand_total: frm.doc.grand_total,
+// 			loyalty_amount: frm.doc.loyalty_amount,
+// 			redeem_loyalty_points: frm.doc.redeem_loyalty_points
+// 		},
+// 		callback: function (r) {
+// 			if (!r.message) return;
+// 			frm.clear_table("custom_custom_payment_split");
+// 			r.message.forEach(row => {
+// 				const child = frm.add_child("custom_custom_payment_split");
+// 				child.mode_of_payment = row.mode_of_payment;
+// 				child.amount = row.amount;
+// 			});
+// 			frm.refresh_field("custom_custom_payment_split");
+// 		}
+// 	});
+// }
+
+//new with rebuild only redeem and advance 
+
 function rebuild_payment_split(frm) {
-	frappe.call({
-		method: "aetas_customization.aetas_customization.overrides.sales_invoice.build_payment_split_rows",
-		args: {
-			advances: (frm.doc.advances || []).map(a => ({
-				reference_name: a.reference_name,
-				allocated_amount: a.allocated_amount
-			})),
-			grand_total: frm.doc.grand_total,
-			loyalty_amount: frm.doc.loyalty_amount,
-			redeem_loyalty_points: frm.doc.redeem_loyalty_points
-		},
-		callback: function (r) {
-			if (!r.message) return;
-			frm.clear_table("custom_custom_payment_split");
-			r.message.forEach(row => {
-				const child = frm.add_child("custom_custom_payment_split");
-				child.mode_of_payment = row.mode_of_payment;
-				child.amount = row.amount;
-			});
-			frm.refresh_field("custom_custom_payment_split");
-		}
-	});
+	const advance_total = (frm.doc.advances || [])
+		.reduce((sum, a) => sum + flt(a.allocated_amount), 0);
+	const loyalty_amount = frm.doc.redeem_loyalty_points ? flt(frm.doc.loyalty_amount) : 0;
+
+	// Keep rows the user entered by hand (Cash, Bank Draft, ...).
+	// Advance, Redemption and the blank Remaining row are rebuilt below.
+	const manual_rows = (frm.doc[PAYMENT_SPLIT_FIELD] || [])
+		.filter(r => r.mode_of_payment && !["Advance", "Redemption"].includes(r.mode_of_payment))
+		.map(r => ({
+			mode_of_payment: r.mode_of_payment,
+			amount: r.amount,
+			payment_entry: r.payment_entry,
+		}));
+
+	frm.clear_table(PAYMENT_SPLIT_FIELD);
+
+	if (advance_total > 0) {
+		frm.add_child(PAYMENT_SPLIT_FIELD, { mode_of_payment: "Advance", amount: advance_total });
+	}
+	if (loyalty_amount > 0) {
+		frm.add_child(PAYMENT_SPLIT_FIELD, { mode_of_payment: "Redemption", amount: loyalty_amount });
+	}
+	manual_rows.forEach(r => frm.add_child(PAYMENT_SPLIT_FIELD, r));
+
+	const collected = advance_total + loyalty_amount
+		+ manual_rows.reduce((sum, r) => sum + flt(r.amount), 0);
+	const remaining = flt(frm.doc.grand_total) - collected;
+
+	if (remaining > 0.005) {
+		frm.add_child(PAYMENT_SPLIT_FIELD, { mode_of_payment: null, amount: remaining });
+	} else if (remaining < -0.005) {
+		frappe.msgprint({
+			title: __("Payment Split exceeds Grand Total"),
+			indicator: "orange",
+			message: __("Split rows total {0} more than the Grand Total. Please reduce one of the rows.",
+				[format_currency(-remaining, "INR")]),
+		});
+	}
+
+	frm.refresh_field(PAYMENT_SPLIT_FIELD);
+}
+
+function is_payment_split_complete(frm) {
+	// True when rows with a Mode of Payment already cover the Grand Total
+	// (i.e. no blank "Remaining" amount is left).
+	const assigned = (frm.doc[PAYMENT_SPLIT_FIELD] || [])
+		.filter(r => r.mode_of_payment)
+		.reduce((sum, r) => sum + flt(r.amount), 0);
+	return assigned >= flt(frm.doc.grand_total) - 0.01;
 }
 
 frappe.ui.form.on('Sales Invoice Advance', {
 	allocated_amount: function (frm) { rebuild_payment_split(frm); },
 });
 
+// function sync_pending_payment_row(frm) {
+// 	const rows = frm.doc[PAYMENT_SPLIT_FIELD] || [];
+
+// 	let collected = 0;
+// 	let pending_row = null;
+// 	rows.forEach(r => {
+// 		if (r.mode_of_payment) {
+// 			collected += flt(r.amount);
+// 		} else if (!pending_row) {
+// 			pending_row = r; // first blank-mode row = the placeholder
+// 		}
+// 	});
+
+// 	const remaining = flt(frm.doc.grand_total) - collected;
+
+// 	if (remaining > 0.005) {
+// 		if (pending_row) {
+// 			frappe.model.set_value(pending_row.doctype, pending_row.name, "amount", remaining);
+// 		} else {
+// 			const child = frm.add_child(PAYMENT_SPLIT_FIELD);
+// 			child.amount = remaining;
+// 		}
+// 	} else if (pending_row) {
+// 		// Fully covered — drop the leftover blank row.
+// 		frm.get_field(PAYMENT_SPLIT_FIELD).grid.grid_rows_by_docname[pending_row.name].remove();
+// 	}
+
+// 	frm.refresh_field(PAYMENT_SPLIT_FIELD);
+// }
+
+const PAYMENT_SPLIT_FIELD = "custom_custom_payment_split";
+
 function sync_pending_payment_row(frm) {
-	const rows = frm.doc[PAYMENT_SPLIT_FIELD] || [];
+    const rows = frm.doc[PAYMENT_SPLIT_FIELD] || [];
 
-	let collected = 0;
-	let pending_row = null;
-	rows.forEach(r => {
-		if (r.mode_of_payment) {
-			collected += flt(r.amount);
-		} else if (!pending_row) {
-			pending_row = r; // first blank-mode row = the placeholder
-		}
-	});
+    let collected = 0;
+    let pending_row = null;
+    rows.forEach(r => {
+        if (r.mode_of_payment) {
+            collected += flt(r.amount);
+        } else if (!pending_row) {
+            pending_row = r; // first blank-mode row = the placeholder
+        }
+    });
 
-	const remaining = flt(frm.doc.grand_total) - collected;
+    const remaining = flt(frm.doc.grand_total) - collected;
 
-	if (remaining > 0.005) {
-		if (pending_row) {
-			frappe.model.set_value(pending_row.doctype, pending_row.name, "amount", remaining);
-		} else {
-			const child = frm.add_child(PAYMENT_SPLIT_FIELD);
-			child.amount = remaining;
-		}
-	} else if (pending_row) {
-		// Fully covered — drop the leftover blank row.
-		frm.get_field(PAYMENT_SPLIT_FIELD).grid.grid_rows_by_docname[pending_row.name].remove();
-	}
+    if (remaining > 0.005) {
+        if (pending_row) {
+            frappe.model.set_value(pending_row.doctype, pending_row.name, "amount", remaining);
+        } else {
+            const child = frm.add_child(PAYMENT_SPLIT_FIELD);
+            child.amount = remaining;
+        }
+    } else if (pending_row) {
+        // Fully covered — drop the leftover blank row.
+        frm.get_field(PAYMENT_SPLIT_FIELD).grid.grid_rows_by_docname[pending_row.name].remove();
+    }
 
-	frm.refresh_field(PAYMENT_SPLIT_FIELD);
+    frm.refresh_field(PAYMENT_SPLIT_FIELD);
+	    // Split fully covered: hide the Razorpay button straight away (before Update).
+    if (is_payment_split_complete(frm)) {
+        frm.remove_custom_button(__("Generate Payment Link"), __("Razorpay"));
+    }
 }
+
+frappe.ui.form.on('Sales Invoice Payment Split', {
+    amount: function(frm, cdt, cdn) {
+        const row = locals[cdt][cdn];
+        if (row.mode_of_payment) {
+            sync_pending_payment_row(frm);
+        }
+    },
+    mode_of_payment: function(frm, cdt, cdn) {
+        sync_pending_payment_row(frm);
+    },
+    custom_custom_payment_split_remove: function(frm) {
+        sync_pending_payment_row(frm);
+    }
+});
 
 function check_restricted_brand_contact(frm) {
 	if (!frm.doc.customer || !frm.doc.items || !frm.doc.items.length) return;

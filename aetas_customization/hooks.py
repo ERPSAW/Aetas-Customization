@@ -306,6 +306,7 @@ doc_events = {
             "aetas_customization.aetas_customization.invoice_series_config.propagate_cost_center_to_items"
         ],
         "validate": "aetas_customization.aetas_customization.overrides.sales_invoice.validate",
+        "before_update_after_submit": "aetas_customization.aetas_customization.overrides.sales_invoice.validate_payment_split",
         "before_submit": "aetas_customization.aetas_customization.overrides.sales_invoice.before_submit",
         "on_submit": [
             "aetas_customization.aetas_customization.overrides.sales_invoice.on_submit",
