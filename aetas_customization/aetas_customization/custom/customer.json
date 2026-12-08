@@ -1115,7 +1115,7 @@
    "name": "Customer-custom_source",
    "no_copy": 0,
    "non_negative": 0,
-   "options": "Lead Source",
+   "options": "UTM Source",
    "owner": "akshay@sawindia.com",
    "permlevel": 0,
    "placeholder": null,

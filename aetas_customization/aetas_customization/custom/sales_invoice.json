@@ -1328,7 +1328,7 @@
    "name": "Sales Invoice-custom_source",
    "no_copy": 0,
    "non_negative": 0,
-   "options": "Lead Source",
+   "options": "UTM Source",
    "owner": "Administrator",
    "permlevel": 0,
    "placeholder": null,
