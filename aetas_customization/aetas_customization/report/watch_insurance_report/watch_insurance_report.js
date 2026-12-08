@@ -7,13 +7,11 @@ frappe.query_reports["Watch Insurance Report"] = {
 			fieldname: "from_date",
 			label: __("From Date"),
 			fieldtype: "Date",
-			default: frappe.datetime.add_months(frappe.datetime.get_today(), -1),
 		},
 		{
 			fieldname: "to_date",
 			label: __("To Date"),
 			fieldtype: "Date",
-			default: frappe.datetime.get_today(),
 		},
 		{
 			fieldname: "store",
@@ -37,12 +35,32 @@ frappe.query_reports["Watch Insurance Report"] = {
 	    formatter: function (value, row, column, data, default_formatter) {
         value = default_formatter(value, row, column, data);
 
-        // Bold total_funded / opening premium balance
-        if (
-            column.fieldname === "premium_balance" &&
-            data &&
-            data.certificate_no === null
-        ) {
+        // Journal Entry block header row, in bold. Each amount's name sits in
+        // the cell to its left:
+        //   Invoice No. = JE date (date only, so it fits the column)
+        //   Invoice Date = "JE Amount" -> Invoice Amount
+        //   Certificate No. = "Top Up Amount" -> Premium
+        //   Certificate Sent = "Final Amount" -> Premium Balance
+        if (data && data.is_je_row) {
+            const labels = {
+                invoice_no: frappe.datetime.str_to_user(data.je_date),
+                invoice_date: __("JV Amount"),
+                certificate_no: __("Top Up Amount"),
+                certificate_sent: __("Final Amount"),
+            };
+            if (labels[column.fieldname]) {
+                value = labels[column.fieldname];
+            }
+            // Each Journal Entry number opens that Journal Entry
+            if (column.fieldname === "store_name" && data.journal_entries) {
+                const links = data.journal_entries
+                    .map((name) => {
+                        const safe = frappe.utils.escape_html(name);
+                        return `<a href="/app/journal-entry/${encodeURIComponent(name)}">${safe}</a>`;
+                    })
+                    .join(", ");
+                value = `${__("Journal Entry")}: ${links}`;
+            }
             value = `<b>${value}</b>`;
         }
 

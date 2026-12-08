@@ -18,7 +18,7 @@ from aetas_customization.aetas_customization.api.razorpay_activity_log import (
 # Every Payment Entry created here comes exclusively from a Razorpay webhook event,
 # regardless of whether source_doc (APR or Sales Invoice) happens to have its own
 # mode_of_payment field populated.
-RAZORPAY_MODE_OF_PAYMENT = "Razor Pay"
+RAZORPAY_MODE_OF_PAYMENT = "Razorpay"
 
 
 @frappe.whitelist(allow_guest=True)
@@ -149,6 +149,7 @@ def handle_razorpay_webhook():
 			payment_id=(result or {}).get("payment_id"),
 			reference_doctype=(result or {}).get("reference_doctype"),
 			reference_docname=(result or {}).get("reference_docname"),
+			amount=(result or {}).get("amount"),
 		)
 		return {"status": "success"}, 200
 
@@ -249,6 +250,7 @@ def _handle_payment_link_paid(payload):
 				"payment_id": arpl.razorpay_payment_id,
 				"reference_doctype": arpl.reference_doctype,
 				"reference_docname": arpl.reference_docname,
+				"amount": flt(arpl.amount or 0),
 			}
 
 		# Business-level idempotency guard: this payment id is already posted.
@@ -270,8 +272,9 @@ def _handle_payment_link_paid(payload):
 				"payment_id": razorpay_payment_id,
 				"reference_doctype": arpl.reference_doctype,
 				"reference_docname": arpl.reference_docname,
+				"amount": flt(amount or (arpl.amount or 0) * 100) / 100.0,
 			}
-		
+
 		# Create Payment Entry
 		source_doctype = arpl.reference_doctype
 		source_docname = arpl.reference_docname
@@ -327,6 +330,7 @@ def _handle_payment_link_paid(payload):
 			"payment_id": razorpay_payment_id,
 			"reference_doctype": source_doctype,
 			"reference_docname": source_docname,
+			"amount": resolved_amount / 100.0,
 		}
 		
 	except Exception as e:

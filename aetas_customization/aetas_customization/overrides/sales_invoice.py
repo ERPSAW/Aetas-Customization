@@ -101,6 +101,10 @@ def validate(self, method):
             )
         self.calculate_taxes_and_totals()
 
+        if not self.get("redeem_loyalty_points"):
+            self.loyalty_points = 0
+            self.loyalty_amount = 0
+
     validate_payment_split(self, method)
     validate_advance_and_loyalty_overlap(self)
 
@@ -818,16 +822,131 @@ def apply_advance_adjustment(si_name, adjustment_amount):
     return {"status": "success", "message": f"Advance of {adjustment_amount} applied"}
 
 
+# PAYMENT_SPLIT_TABLE_FIELD = "custom_custom_payment_split"
+# REDEMPTION_MODE_OF_PAYMENT = "Redemption"
+# ADVANCE_MODE_OF_PAYMENT = "Advance"
+
+# @frappe.whitelist()
+# def build_payment_split_rows(advances=None, grand_total=0, loyalty_amount=0, redeem_loyalty_points=0):
+#     """
+#     Compute payment-split rows for a Sales Invoice: one row per advance
+#     (mode fetched from its Payment Entry), one Redemption row if loyalty
+#     points are being redeemed.
+
+#     Args:
+#         advances: list of dicts (or JSON string) with 'reference_name' and 'allocated_amount'
+#         grand_total: invoice grand total
+#         loyalty_amount: loyalty amount being redeemed
+#         redeem_loyalty_points: 0/1
+
+#     Returns:
+#         list[dict]: [{"mode_of_payment": ..., "amount": ...}, ...]
+#     """
+#     if isinstance(advances, str):
+#         advances = frappe.parse_json(advances)
+#     advances = advances or []
+
+#     grand_total = flt(grand_total)
+#     loyalty_amount = flt(loyalty_amount)
+#     redeem_loyalty_points = cint(redeem_loyalty_points)
+
+#     rows = []
+#     advance_total = 0.0
+
+#     for adv in advances:
+#         allocated_amount = flt(adv.get("allocated_amount"))
+#         if allocated_amount <= 0:
+#             continue
+#         advance_total += allocated_amount
+
+#     if advance_total > 0:
+#         rows.append({"mode_of_payment": ADVANCE_MODE_OF_PAYMENT, "amount": advance_total})
+
+#     if redeem_loyalty_points and loyalty_amount > 0:
+#         rows.append({"mode_of_payment": REDEMPTION_MODE_OF_PAYMENT, "amount": loyalty_amount})
+
+#     return rows
+
+# def validate_payment_split(doc, method=None):
+#     """
+#     Sales Invoice validate hook.
+#     - If the split table is empty, build it from scratch (covers API-created invoices).
+#     - If it already has rows, only the Advance row is recalculated from the
+#       current `advances` child table (advances change without a live client
+#       trigger, so save is the recalculation point). Redemption and any
+#       manual rows are left as-is.
+#     """
+#     if getattr(doc, "is_return", 0):
+#         return
+#     if not doc.meta.has_field(PAYMENT_SPLIT_TABLE_FIELD):
+#         return
+
+#     split_rows = doc.get(PAYMENT_SPLIT_TABLE_FIELD) or []
+
+#     if not split_rows:
+#         advances = [
+#             {"reference_name": a.reference_name, "allocated_amount": a.allocated_amount}
+#             for a in (doc.get("advances") or [])
+#         ]
+#         rows = build_payment_split_rows(
+#             advances=advances,
+#             grand_total=doc.grand_total,
+#             loyalty_amount=doc.get("loyalty_amount"),
+#             redeem_loyalty_points=doc.get("redeem_loyalty_points"),
+#         )
+#         for row in rows:
+#             doc.append(PAYMENT_SPLIT_TABLE_FIELD, row)
+#         return
+
+#     # Table already populated — recompute the true current advance total.
+#     current_advance_total = sum(
+#         flt(a.allocated_amount) for a in (doc.get("advances") or [])
+#     )
+
+#     advance_row = next(
+#         (r for r in split_rows if r.mode_of_payment == ADVANCE_MODE_OF_PAYMENT), None
+#     )
+
+#     old_advance_amount = flt(advance_row.amount) if advance_row else 0.0
+#     diff = current_advance_total - old_advance_amount
+
+#     if diff != 0:
+#         if advance_row and current_advance_total > 0:
+#             advance_row.amount = current_advance_total
+#         elif current_advance_total > 0:
+#             # No Advance row existed yet (e.g. first advance just added) — add one.
+#             doc.append(PAYMENT_SPLIT_TABLE_FIELD, {
+#                 "mode_of_payment": ADVANCE_MODE_OF_PAYMENT,
+#                 "amount": current_advance_total,
+#             })
+#         elif advance_row:
+#             # Advance total dropped to zero — remove the row.
+#             doc.get(PAYMENT_SPLIT_TABLE_FIELD).remove(advance_row)
+
+#     if doc.get("redeem_loyalty_points"):
+#         redemption_total = sum(
+#             flt(r.amount) for r in doc.get(PAYMENT_SPLIT_TABLE_FIELD)
+#             if r.mode_of_payment == REDEMPTION_MODE_OF_PAYMENT
+#         )
+#         if abs(redemption_total - flt(doc.get("loyalty_amount"))) > 0.01:
+#             frappe.throw(
+#                 frappe._("Redemption amount ({0}) must match Loyalty Amount ({1}).").format(
+#                     redemption_total, doc.get("loyalty_amount")
+#                 )
+#             )
+
+
 PAYMENT_SPLIT_TABLE_FIELD = "custom_custom_payment_split"
 REDEMPTION_MODE_OF_PAYMENT = "Redemption"
 ADVANCE_MODE_OF_PAYMENT = "Advance"
+
 
 @frappe.whitelist()
 def build_payment_split_rows(advances=None, grand_total=0, loyalty_amount=0, redeem_loyalty_points=0):
     """
     Compute payment-split rows for a Sales Invoice: one row per advance
     (mode fetched from its Payment Entry), one Redemption row if loyalty
-    points are being redeemed.
+    points are being redeemed, and one blank row for any remaining balance.
 
     Args:
         advances: list of dicts (or JSON string) with 'reference_name' and 'allocated_amount'
@@ -849,6 +968,15 @@ def build_payment_split_rows(advances=None, grand_total=0, loyalty_amount=0, red
     rows = []
     advance_total = 0.0
 
+    # for adv in advances:
+    #     reference_name = adv.get("reference_name")
+    #     allocated_amount = flt(adv.get("allocated_amount"))
+    #     if not reference_name or allocated_amount <= 0:
+    #         continue
+    #     mode = frappe.db.get_value("Payment Entry", reference_name, "mode_of_payment")
+    #     rows.append({"mode_of_payment": mode, "amount": allocated_amount})
+    #     advance_total += allocated_amount
+
     for adv in advances:
         allocated_amount = flt(adv.get("allocated_amount"))
         if allocated_amount <= 0:
@@ -861,6 +989,10 @@ def build_payment_split_rows(advances=None, grand_total=0, loyalty_amount=0, red
     if redeem_loyalty_points and loyalty_amount > 0:
         rows.append({"mode_of_payment": REDEMPTION_MODE_OF_PAYMENT, "amount": loyalty_amount})
 
+    remaining = grand_total - advance_total - (loyalty_amount if redeem_loyalty_points else 0)
+    if remaining > 0.005:  # avoid float dust
+        rows.append({"mode_of_payment": None, "amount": remaining})
+
     return rows
 
 def validate_payment_split(doc, method=None):
@@ -870,7 +1002,7 @@ def validate_payment_split(doc, method=None):
     - If it already has rows, only the Advance row is recalculated from the
       current `advances` child table (advances change without a live client
       trigger, so save is the recalculation point). Redemption and any
-      manual rows are left as-is.
+      manual/remaining rows are left as-is.
     """
     if getattr(doc, "is_return", 0):
         return
@@ -894,30 +1026,49 @@ def validate_payment_split(doc, method=None):
             doc.append(PAYMENT_SPLIT_TABLE_FIELD, row)
         return
 
-    # Table already populated — recompute the true current advance total.
+    # Table already populated: sync the Advance row, then rebuild the remaining row.
     current_advance_total = sum(
         flt(a.allocated_amount) for a in (doc.get("advances") or [])
     )
-
     advance_row = next(
         (r for r in split_rows if r.mode_of_payment == ADVANCE_MODE_OF_PAYMENT), None
     )
 
-    old_advance_amount = flt(advance_row.amount) if advance_row else 0.0
-    diff = current_advance_total - old_advance_amount
-
-    if diff != 0:
-        if advance_row and current_advance_total > 0:
+    if current_advance_total > 0:
+        if advance_row:
             advance_row.amount = current_advance_total
-        elif current_advance_total > 0:
-            # No Advance row existed yet (e.g. first advance just added) — add one.
+        else:
             doc.append(PAYMENT_SPLIT_TABLE_FIELD, {
                 "mode_of_payment": ADVANCE_MODE_OF_PAYMENT,
                 "amount": current_advance_total,
             })
-        elif advance_row:
-            # Advance total dropped to zero — remove the row.
-            doc.get(PAYMENT_SPLIT_TABLE_FIELD).remove(advance_row)
+    elif advance_row:
+        doc.remove(advance_row)
+
+    rows = doc.get(PAYMENT_SPLIT_TABLE_FIELD)
+    collected = sum(flt(r.amount) for r in rows if r.mode_of_payment)
+    remaining = flt(doc.grand_total) - collected
+    remaining_row = next((r for r in rows if not r.mode_of_payment), None)
+
+    if remaining > 0.005:
+        if remaining_row:
+            remaining_row.amount = remaining
+        else:
+            doc.append(PAYMENT_SPLIT_TABLE_FIELD, {"mode_of_payment": None, "amount": remaining})
+    elif remaining_row:
+        doc.remove(remaining_row)
+
+    for i, r in enumerate(doc.get(PAYMENT_SPLIT_TABLE_FIELD), start=1):
+        r.idx = i
+
+    # Validate integrity as before.
+    total = sum(flt(r.amount) for r in doc.get(PAYMENT_SPLIT_TABLE_FIELD))
+    if abs(total - flt(doc.grand_total)) > 0.01:
+        frappe.throw(
+            frappe._("Payment Split total ({0}) does not match Grand Total ({1}).").format(
+                total, doc.grand_total
+            )
+        )
 
     if doc.get("redeem_loyalty_points"):
         redemption_total = sum(
@@ -931,6 +1082,18 @@ def validate_payment_split(doc, method=None):
                 )
             )
 
+    advance_total = sum(flt(a.allocated_amount) for a in (doc.get("advances") or []))
+    advance_split_total = sum(
+        flt(r.amount) for r in doc.get(PAYMENT_SPLIT_TABLE_FIELD)
+        if r.mode_of_payment == ADVANCE_MODE_OF_PAYMENT
+    )
+    if abs(advance_split_total - advance_total) > 0.01:
+        frappe.throw(
+            frappe._("Advance amount ({0}) must match total Allocated Advance ({1}).").format(
+                advance_split_total, advance_total
+            )
+        )
+ 
 def validate_restricted_brand_contact(doc, method=None, is_exempt=None):
     settings = frappe.get_single("Aetas Custom Setting")
     restricted_brands = [row.item_brand for row in settings.item_brand_setting]

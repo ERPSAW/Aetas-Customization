@@ -18,6 +18,7 @@
   "insurance_start_date",
   "insurance_end_date",
   "invoice_amount",
+  "premium_percentage",
   "premium_amount",
   "certificate_sent"
  ],
@@ -95,6 +96,15 @@
    "fieldtype": "Column Break"
   },
   {
+   "description": "Premium % from Aetas Custom Setting when the certificate was created",
+   "fieldname": "premium_percentage",
+   "fieldtype": "Percent",
+   "in_list_view": 1,
+   "label": "Premium Percentage",
+   "precision": "3",
+   "read_only": 1
+  },
+  {
    "fieldname": "premium_amount",
    "fieldtype": "Currency",
    "label": "Premium Amount",
@@ -113,7 +123,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-08-24 15:37:36.649899",
+ "modified": "2026-12-08 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Aetas Customization",
  "name": "Sales Invoice Insurance",

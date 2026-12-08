@@ -54,6 +54,7 @@ def on_update_after_submit(self, method=None):
 
 def on_cancel(self, method=None):
     _set_receipt_status(self.custom_advance_payment_receipt, "To Be Received", "")
+    remove_payment_from_sales_invoice_split(self)
 
 
 def add_payment_to_sales_invoice_split(self):
@@ -69,6 +70,9 @@ def add_payment_to_sales_invoice_split(self):
     pair every time. Instead, the child row is inserted directly, bypassing
     the parent document's controller entirely.
     """
+    if not self.mode_of_payment:
+        return
+    
     for ref in self.get("references") or []:
         if ref.reference_doctype != "Sales Invoice" or not ref.reference_name:
             continue
@@ -134,6 +138,26 @@ def add_payment_to_sales_invoice_split(self):
         })
         new_row.insert(ignore_permissions=True)
 
+        new_row.db_set("docstatus", 1, update_modified=False)
+
+        blank = frappe.db.get_value(
+            "Sales Invoice Payment Split",
+            {
+                "parent": ref.reference_name,
+                "parentfield": PAYMENT_SPLIT_TABLE_FIELD,
+                "mode_of_payment": ["is", "not set"],
+            },
+            ["name", "amount"],
+            as_dict=True,
+        )
+        if blank:
+            left = frappe.utils.flt(blank.amount) - allocated
+            if left > 0.005:
+                frappe.db.set_value("Sales Invoice Payment Split", blank.name,
+                                    "amount", left, update_modified=False)
+            else:
+                frappe.db.delete("Sales Invoice Payment Split", {"name": blank.name})
+
 
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
@@ -152,3 +176,45 @@ def custom_query(doctype, txt, searchfield, start, page_len, filters):
     ), {
         "customer": customer,
     })
+
+def remove_payment_from_sales_invoice_split(self):
+    rows = frappe.get_all(
+        "Sales Invoice Payment Split",
+        filters={"parentfield": PAYMENT_SPLIT_TABLE_FIELD, "payment_entry": self.name},
+        fields=["name", "parent", "amount"],
+    )
+    for row in rows:
+        frappe.db.delete("Sales Invoice Payment Split", {"name": row.name})
+
+        if frappe.db.get_value("Sales Invoice", row.parent, "docstatus") != 1:
+            continue
+
+        blank = frappe.db.get_value(
+            "Sales Invoice Payment Split",
+            {
+                "parent": row.parent,
+                "parentfield": PAYMENT_SPLIT_TABLE_FIELD,
+                "mode_of_payment": ["is", "not set"],
+            },
+            ["name", "amount"],
+            as_dict=True,
+        )
+        if blank:
+            frappe.db.set_value(
+                "Sales Invoice Payment Split", blank.name, "amount",
+                frappe.utils.flt(blank.amount) + frappe.utils.flt(row.amount),
+                update_modified=False,
+            )
+        else:
+            new_row = frappe.get_doc({
+                "doctype": "Sales Invoice Payment Split",
+                "parent": row.parent,
+                "parenttype": "Sales Invoice",
+                "parentfield": PAYMENT_SPLIT_TABLE_FIELD,
+                "idx": frappe.db.count("Sales Invoice Payment Split",
+                                       {"parent": row.parent}) + 1,
+                "mode_of_payment": None,
+                "amount": row.amount,
+            })
+            new_row.insert(ignore_permissions=True)
+            new_row.db_set("docstatus", 1, update_modified=False)

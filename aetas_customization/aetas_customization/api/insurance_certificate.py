@@ -75,6 +75,7 @@ def generate_insurance_certificates(si, attach_to=None, user=None):
             sii_doc.sales_invoice = si.name
             sii_doc.invoice_date = si.posting_date
             sii_doc.invoice_amount = per_unit_amount          # store as raw number (Currency field), not the formatted string
+            sii_doc.premium_percentage = premium_percentage
             sii_doc.premium_amount = premium_amount
             sii_doc.item_name = item_name
             sii_doc.brand = brand
