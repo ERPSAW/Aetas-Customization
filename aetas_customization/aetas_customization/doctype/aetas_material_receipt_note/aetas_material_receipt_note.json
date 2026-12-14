@@ -16,6 +16,7 @@
   "location_abr",
   "column_break_2jkna",
   "courier_no",
+  "purchase_invoice",
   "supplier_name",
   "po_number",
   "section_break_paqfl",
@@ -115,13 +116,22 @@
    "fieldtype": "Currency",
    "label": "Total Amount",
    "read_only": 1
+  },
+  {
+   "allow_on_submit": 1,
+   "fieldname": "purchase_invoice",
+   "fieldtype": "Link",
+   "label": "Purchase Invoice",
+   "no_copy": 1,
+   "options": "Purchase Invoice",
+   "read_only": 1
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-01-27 14:48:31.430058",
+ "modified": "2026-12-11 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Aetas Customization",
  "name": "AETAS Material Receipt Note",

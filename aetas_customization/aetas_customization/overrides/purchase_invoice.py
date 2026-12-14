@@ -181,3 +181,18 @@ def restore_shipping_address(self, method=None):
     self.shipping_address_display = (
         render_address(stashed, check_permissions=False) if stashed else ""
     )
+
+
+def unlink_mrn(self, method=None):
+    """Clear the AETAS Material Receipt Note's link to this invoice.
+
+    Hooked on `on_cancel` and `on_trash`, so a cancelled or deleted invoice
+    frees its MRN and a fresh Purchase Invoice can be raised from it.  The MRN
+    is only touched while it still points at this invoice.
+    """
+    mrn = self.get("custom_aetas_mrn")
+    if not mrn:
+        return
+
+    if frappe.db.get_value("AETAS Material Receipt Note", mrn, "purchase_invoice") == self.name:
+        frappe.db.set_value("AETAS Material Receipt Note", mrn, "purchase_invoice", None)
