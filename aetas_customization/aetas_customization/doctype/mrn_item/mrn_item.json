@@ -1,6 +1,5 @@
 {
  "actions": [],
- "allow_bulk_edit": 1,
  "allow_rename": 1,
  "creation": "2025-01-02 12:35:23.329577",
  "default_view": "List",
@@ -25,9 +24,10 @@
   {
    "columns": 2,
    "fieldname": "item",
-   "fieldtype": "Data",
+   "fieldtype": "Link",
    "in_list_view": 1,
-   "label": "Item"
+   "label": "Item",
+   "options": "Item"
   },
   {
    "columns": 1,
@@ -100,9 +100,8 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "istable": 1,
- "link_display_mode": "Search",
  "links": [],
- "modified": "2026-12-01 10:53:18.763634",
+ "modified": "2026-12-14 12:52:03.458217",
  "modified_by": "Administrator",
  "module": "Aetas Customization",
  "name": "MRN Item",

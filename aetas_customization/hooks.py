@@ -64,6 +64,7 @@ fixtures = [
                     "Customer-custom_interests",
                     "Sales Invoice-custom_custom_payment_split",
                     "Sales Invoice-custom_apply_insurance",
+                    "Purchase Invoice-custom_aetas_mrn",
                 ],
             ]
         ],
@@ -295,6 +296,9 @@ doc_events = {
             "aetas_customization.aetas_customization.overrides.purchase_invoice.restore_shipping_address",
         ],
         "on_submit": "aetas_customization.aetas_customization.overrides.purchase_invoice.on_submit",
+        # Free the AETAS Material Receipt Note so a new invoice can be raised.
+        "on_cancel": "aetas_customization.aetas_customization.overrides.purchase_invoice.unlink_mrn",
+        "on_trash": "aetas_customization.aetas_customization.overrides.purchase_invoice.unlink_mrn",
     },
     "Sales Invoice": {
         "before_validate": [
