@@ -7,7 +7,10 @@
 // the series was pre-filled from the field default rather than chosen, so we
 // only fill blanks and never clobber what the user (or a mapped document) set.
 function apply_series_defaults(frm, overwrite) {
-    if (frm.doc.docstatus !== 0 || !frm.doc.naming_series) return;
+    if (frm.doc.docstatus !== 0 || !frm.doc.naming_series) {
+        lock_series_warehouse(frm, null);
+        return;
+    }
 
     frappe.call({
         method: "aetas_customization.aetas_customization.invoice_series_config.get_series_defaults",
@@ -18,13 +21,44 @@ function apply_series_defaults(frm, overwrite) {
         callback: function (r) {
             // Unconfigured series returns {} — leave the fields alone and let
             // the save-time validation be the thing that reports it.
-            Object.entries(r.message || {}).forEach(([fieldname, value]) => {
-                if (overwrite || !frm.doc[fieldname]) {
+            const defaults = r.message || {};
+            Object.entries(defaults).forEach(([fieldname, value]) => {
+                // The warehouse is never the user's pick (see
+                // lock_series_warehouse), so a header that differs is put back
+                // even on refresh.  Returns keep what the original invoice had.
+                const series_driven = fieldname === "set_warehouse" && !frm.doc.is_return;
+                if ((overwrite || series_driven || !frm.doc[fieldname]) && frm.doc[fieldname] !== value) {
                     frm.set_value(fieldname, value);
                 }
             });
+            lock_series_warehouse(frm, defaults.set_warehouse);
         },
     });
+}
+
+// The server puts Set Accepted Warehouse and every item row on the series
+// warehouse at save (invoice_series_config.propagate_warehouse_to_items), so the
+// form shows that value and offers no pick that would be thrown away.  Returns
+// are left editable: a debit note takes stock out of the original warehouse.
+function lock_series_warehouse(frm, warehouse) {
+    const locked = Boolean(warehouse) && !frm.doc.is_return && frm.doc.docstatus === 0;
+
+    frm.set_df_property("set_warehouse", "read_only", locked ? 1 : 0);
+    frm.fields_dict.items.grid.update_docfield_property("warehouse", "read_only", locked ? 1 : 0);
+
+    if (!locked) return;
+
+    // Rows ERPNext filled from an Item Default, or left over on an older draft.
+    let changed = false;
+    (frm.doc.items || []).forEach(row => {
+        if (row.warehouse !== warehouse) {
+            frappe.model.set_value(row.doctype, row.name, "warehouse", warehouse);
+            changed = true;
+        }
+    });
+    if (changed) {
+        frm.refresh_field("items");
+    }
 }
 
 // Keep item rows on the invoice's Cost Center, without burying an override.  The

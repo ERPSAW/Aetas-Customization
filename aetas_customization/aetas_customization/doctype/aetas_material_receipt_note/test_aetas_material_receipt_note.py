@@ -31,7 +31,13 @@ def _ensure_boutique() -> str:
 	return BOUTIQUE
 
 
-def _make_mrn(submit: bool = True, item: str = MISSING_ITEM) -> Document:
+def _any_item() -> str:
+	return frappe.db.get_value("Item", {"disabled": 0}, "name")
+
+
+def _make_mrn(submit: bool = True, item: str | None = None) -> Document:
+	# MRN Item.item is a Link to Item, so the row needs a real item.
+	item = item or _any_item()
 	doc = frappe.get_doc(
 		{
 			"doctype": "AETAS Material Receipt Note",
@@ -73,6 +79,8 @@ class TestAETASMaterialReceiptNote(FrappeTestCase):
 	def test_defaults_flag_missing_items(self):
 		"""Success: dialog defaults carry the rows and flag unknown item codes."""
 		mrn = _make_mrn()
+		# Older MRNs hold free-text item codes from before `item` became a Link.
+		frappe.db.set_value("MRN Item", mrn.mrn_item[0].name, "item", MISSING_ITEM)
 		defaults = mrn_module.get_purchase_invoice_defaults(mrn.name)
 
 		self.assertEqual(defaults["type_of_stocks"], "Own Purchase goods")
@@ -160,3 +168,43 @@ class TestAETASMaterialReceiptNote(FrappeTestCase):
 		if pi.taxes_and_charges:
 			self.assertTrue(pi.taxes, "Tax template is set but its tax rows were not loaded")
 		self.assertEqual(frappe.db.get_value(mrn.doctype, mrn.name, "purchase_invoice"), pi.name)
+
+	def test_item_warehouse_follows_series(self):
+		"""Success: item rows take the chosen series' warehouse, not the MRN location's."""
+		configs = frappe.get_all(
+			"Invoice Series Configuration",
+			filters={"document_type": "Purchase Invoice", "enabled": 1, "set_warehouse": ["is", "set"]},
+			fields=["naming_series", "set_warehouse"],
+		)
+		boutiques = dict(
+			frappe.get_all(
+				"Boutique", filters={"boutique_warehouse": ["is", "set"]}, fields=["name", "boutique_warehouse"], as_list=True
+			)
+		)
+		# A series and a boutique that point at different warehouses.
+		pair = next(
+			((c, b) for c in configs for b, wh in boutiques.items() if wh != c.set_warehouse),
+			None,
+		)
+		supplier = frappe.db.get_value("Supplier", {"disabled": 0, "gstin": ["is", "set"]})
+		item = frappe.db.get_value("Item", {"has_serial_no": 0, "is_stock_item": 1, "disabled": 0})
+		if not (pair and supplier and item):
+			self.skipTest("Needs a series and a boutique on different warehouses, a supplier and a stock item")
+		config, boutique = pair
+
+		mrn = frappe.get_doc(
+			{
+				"doctype": "AETAS Material Receipt Note",
+				"location": boutique,
+				"type_of_stock": "Own Purchase Goods",
+				"mrn_item": [{"item": item, "qty_ordered": 1, "qty_received": 1, "rate": 1000, "amount": 1000}],
+			}
+		).insert(ignore_permissions=True)
+		mrn.submit()
+
+		values = mrn_module.get_purchase_invoice_defaults(mrn.name)
+		values.update(naming_series=config.naming_series, supplier=supplier, bill_no="_TEST-MRN-WH")
+		pi = frappe.get_doc("Purchase Invoice", mrn_module.create_purchase_invoice(mrn.name, values))
+
+		self.assertEqual(pi.set_warehouse, config.set_warehouse)
+		self.assertEqual({row.warehouse for row in pi.items}, {config.set_warehouse})
