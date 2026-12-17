@@ -123,7 +123,7 @@ def _create_lead_from_payload(payload: dict, idempotency_key: str) -> None:
         lead.email_id       = payload.get("email", "").strip().lower()
         lead.mobile_no      = str(payload.get("phone", "")).strip()
         lead.city           = payload.get("city", "").strip()
-        lead.source         = _resolve_source(payload.get("source"))
+        lead.utm_source     = _resolve_source(payload.get("source"))
         lead.status         = "Open"
         lead.company_name   = payload.get("name", "").strip()
 
@@ -230,7 +230,7 @@ def _authenticate(headers: dict) -> str | None:
 def _resolve_source(raw_source: object) -> str:
     """Map a payload source to an existing UTM Source, falling back to '1. Walk-In'.
 
-    Lead.source is a Link to the UTM Source master, so we can only assign values
+    Lead.utm_source is a Link to the UTM Source master, so we can only assign values
     that already exist as UTM Source records; anything unknown falls back to
     '1. Walk-In' (the pre-existing default).
     """

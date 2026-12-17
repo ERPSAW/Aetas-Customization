@@ -404,7 +404,7 @@ def get_data(filters):
 		mrp = 0
 		purchase_rate = 0
 
-		doc_no = serial_no.purchase_document_no
+		doc_no = serial_no.reference_name
 		status = ""
 		sn = serial_no.name
 		item_code = serial_no.item_code
@@ -432,7 +432,7 @@ def get_data(filters):
 		# -------------------------
 
 		# 1) LATEST INWARD VOUCHER (highest priority) — the receipt that brought the
-		# serial into stock this time, not purchase_document_no, which still points
+		# serial into stock this time, not reference_name, which still points
 		# at the first receipt after a return and a fresh receipt.
 		if serial_no.latest_inward:
 			purchase_rate = serial_no.latest_inward.rate or 0

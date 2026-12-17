@@ -68,7 +68,7 @@ def on_update(doc, method):
 def make_sales_invoice_from_lead(source_name, target_doc=None):
     def set_missing_values(source, target):
         target.customer = source.customer
-        target.custom_source = source.source
+        target.custom_source = source.utm_source
         target.custom_lead_ref = source.name
         target.due_date = frappe.utils.add_days(frappe.utils.nowdate(), 7)
 

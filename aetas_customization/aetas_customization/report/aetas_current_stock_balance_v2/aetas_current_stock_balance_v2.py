@@ -32,7 +32,7 @@ def get_data(filters):
 	serials = frappe.get_all(
 		"Serial No",
 		filters={"name": ["in", list(stock)]},
-		fields=["name", "item_code", "item_name", "company", "purchase_rate", "purchase_document_no", "creation"],
+		fields=["name", "item_code", "item_name", "company", "purchase_rate", "reference_name", "creation"],
 	)
 	entries_map = get_serial_entries(serials, to_date)
 	items = _get_items({serial.item_code for serial in serials})
@@ -111,15 +111,15 @@ def get_rate_and_mrp(serial, status, item, latest_inward, latest_purchase):
 	rate = mrp = 0
 
 	# 1) The receipt that brought the serial into stock this time. After a return
-	# and a fresh receipt, purchase_document_no still points at the first one.
+	# and a fresh receipt, reference_name still points at the first one.
 	if latest_inward:
 		rate, mrp = latest_inward.rate or 0, latest_inward.mrp or 0
 
-	elif serial.purchase_document_no:
+	elif serial.reference_name:
 		receipt = frappe.db.get_value(
 			"Stock Entry Detail",
 			{
-				"parent": serial.purchase_document_no,
+				"parent": serial.reference_name,
 				"item_code": serial.item_code,
 				"serial_no": ["like", f"%{serial.name}%"],
 			},

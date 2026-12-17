@@ -86,7 +86,7 @@ def _lines_table(rows: list[dict], *, with_date: bool = False) -> str:
             inv = escape_html(r.get("invoice") or "")
             lead_cols = (
                 f"<td>{escape_html(str(r.get('posting_date') or ''))}</td>"
-                f"<td><a href='/app/sales-invoice/{inv}'>{inv}</a></td>"
+                f"<td><a href='/desk/sales-invoice/{inv}'>{inv}</a></td>"
             )
         body.append(
             "<tr>"
@@ -139,7 +139,7 @@ def get_customer_purchase_history(customer: str) -> str:
         r["posting_date"] = date_map.get(r["parent"])
 
     if total > MAX_INVOICES:
-        url = f"/app/sales-invoice?customer={quote(customer)}&docstatus=1"
+        url = f"/desk/sales-invoice?customer={quote(customer)}&docstatus=1"
         label = _("Showing latest {0} of {1} invoices").format(MAX_INVOICES, total) + (
             f' — <a href="{url}" target="_blank">{_("View all")}</a>'
         )
@@ -181,7 +181,7 @@ def get_customer_lead_history(customer: str, exclude_lead: str | None = None) ->
         name = escape_html(lead.name)
         body.append(
             "<tr>"
-            f"<td><a href='/app/lead/{name}'>{name}</a></td>"
+            f"<td><a href='/desk/lead/{name}'>{name}</a></td>"
             f"<td>{escape_html(lead.workflow_state or '')}</td>"
             f"<td>{escape_html(lead.custom_brand or '')}</td>"
             f"<td>{escape_html(str(lead.creation)[:10])}</td>"
@@ -192,7 +192,7 @@ def get_customer_lead_history(customer: str, exclude_lead: str | None = None) ->
         f"<thead>{head}</thead><tbody>{''.join(body)}</tbody></table>"
     )
     if total > MAX_LEADS:
-        url = f"/app/lead?customer={quote(customer)}"
+        url = f"/desk/lead?customer={quote(customer)}"
         label = _("Showing latest {0} of {1} leads").format(MAX_LEADS, total) + (
             f' — <a href="{url}" target="_blank">{_("View all")}</a>'
         )

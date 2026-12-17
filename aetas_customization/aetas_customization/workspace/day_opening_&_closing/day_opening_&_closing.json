@@ -29,5 +29,6 @@
  "roles": [],
  "sequence_id": 24.0,
  "shortcuts": [],
- "title": "Day Opening & Closing"
+ "title": "Day Opening & Closing",
+ "type": "Workspace"
 }
