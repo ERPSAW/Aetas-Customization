@@ -56,7 +56,7 @@ frappe.query_reports["Watch Insurance Report"] = {
                 const links = data.journal_entries
                     .map((name) => {
                         const safe = frappe.utils.escape_html(name);
-                        return `<a href="/app/journal-entry/${encodeURIComponent(name)}">${safe}</a>`;
+                        return `<a href="/desk/journal-entry/${encodeURIComponent(name)}">${safe}</a>`;
                     })
                     .join(", ");
                 value = `${__("Journal Entry")}: ${links}`;

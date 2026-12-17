@@ -114,7 +114,7 @@ def _build_customer(doc):
             "lead_name": doc.name,
             # custom_source is mandatory on Customer — default to 'Others' if the lead
             # has no source, so customer creation never silently fails on source.
-            "custom_source": doc.source or _default_lead_source(),
+            "custom_source": doc.utm_source or _default_lead_source(),
             "custom_contact": doc.mobile_no,
             "custom_email": doc.email_id,
             "custom_client_tiers": "Potential",

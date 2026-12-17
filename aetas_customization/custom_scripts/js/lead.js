@@ -275,7 +275,7 @@ function show_customer_search_dialog(frm) {
             return `
                 <tr>
                     <td style="vertical-align: middle;">
-                        <a href="/app/customer/${row.name}" target="_blank" style="font-weight: bold;">${row.name}</a>
+                        <a href="/desk/customer/${row.name}" target="_blank" style="font-weight: bold;">${row.name}</a>
                     </td>
                     <td style="vertical-align: middle;">${row.customer_name || ''}</td>
                     <td style="vertical-align: middle;">${row.email_id || ''}</td>

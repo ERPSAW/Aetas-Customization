@@ -16,9 +16,10 @@ from frappe.model.workflow import apply_workflow, get_transitions
 from frappe.tests.utils import FrappeTestCase
 
 from aetas_customization.aetas_customization.api.lead_webhook import _resolve_source
+from aetas_customization.aetas_customization.patches import migrate_lead_source_to_utm_source
 from aetas_customization.lead.assignment import get_salespersons_for_store
 from aetas_customization.lead.followup import log_attempt
-from aetas_customization.lead.pipeline import MAX_CONTACT_ATTEMPTS
+from aetas_customization.lead.pipeline import MAX_CONTACT_ATTEMPTS, _build_customer
 
 
 def _grant_lead_user(user: str = "Administrator") -> None:
@@ -145,3 +146,32 @@ class TestWebhookSourceMapping(FrappeTestCase):
         """Edge Case: blank/None source falls back to 'Others'."""
         self.assertEqual(_resolve_source(None), "Others")
         self.assertEqual(_resolve_source(""), "Others")
+
+
+class TestLeadUtmSource(FrappeTestCase):
+    """Lead.source became Lead.utm_source in ERPNext v16."""
+
+    SOURCE = "_TP Source"
+
+    def setUp(self):
+        frappe.set_user("Administrator")
+        if not frappe.db.exists("UTM Source", self.SOURCE):
+            frappe.get_doc({"doctype": "UTM Source", "name": self.SOURCE}).insert(ignore_permissions=True)
+
+    def tearDown(self):
+        frappe.db.rollback()
+
+    def test_source_fieldname_exists_on_lead(self):
+        """CRITICAL: the field the webhook writes is a real Lead field, so it is saved."""
+        self.assertTrue(frappe.get_meta("Lead").has_field("utm_source"))
+
+    def test_customer_built_from_lead_carries_source(self):
+        """Happy Path: the lead's source lands on the Customer created from it."""
+        lead = frappe.get_doc(
+            {"doctype": "Lead", "lead_name": "_TP Utm", "mobile_no": "9995550001", "utm_source": self.SOURCE}
+        )
+        self.assertEqual(_build_customer(lead).custom_source, self.SOURCE)
+
+    def test_patch_is_safe_without_the_old_column(self):
+        """Edge Case: a fresh v16 site has no Lead.source column; the patch is a no-op."""
+        migrate_lead_source_to_utm_source.execute()

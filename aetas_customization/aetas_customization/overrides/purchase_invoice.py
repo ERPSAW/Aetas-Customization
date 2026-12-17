@@ -106,7 +106,7 @@ def on_submit(self, method):
         })
 
         # Serial nos received through a Stock Entry keep that Stock Entry in
-        # purchase_document_no, so store the Purchase Invoice raised against
+        # reference_name, so store the Purchase Invoice raised against
         # them separately. A return is also a Purchase Invoice, but stamping it
         # would wipe out the original invoice.
         if self.is_return:

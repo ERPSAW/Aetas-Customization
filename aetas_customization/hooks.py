@@ -5,6 +5,19 @@ app_description = "Customization for Aetas"
 app_email = "tailorraj111@gmail.com"
 app_license = "MIT"
 
+# payments: doc_events and doctype_js below target its Razorpay Settings doctype.
+required_apps = ["erpnext", "payments"]
+
+# Desktop screen entry (Frappe v16).
+add_to_apps_screen = [
+    {
+        "name": "aetas_customization",
+        "logo": "/assets/aetas_customization/images/logo.svg",
+        "title": "Aetas Customization",
+        "route": "/desk/day-opening-&-closing",
+    }
+]
+
 
 fixtures = [
     {
@@ -142,7 +155,7 @@ fixtures = [
                     "Lead Journey-initiated_at-default",
                     "Lead-first_name-reqd",
                     "Lead-mobile_no-reqd",
-                    "Lead-source-reqd",
+                    "Lead-utm_source-reqd",
                     "Lead-last_name-reqd"
                 ],
             ]
