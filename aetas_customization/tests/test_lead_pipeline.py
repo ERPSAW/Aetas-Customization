@@ -11,11 +11,13 @@ exist in the test site), so run after `bench migrate`:
         --module aetas_customization.tests.test_lead_pipeline
 """
 
+from unittest.mock import patch
+
 import frappe
 from frappe.model.workflow import apply_workflow, get_transitions
 from frappe.tests.utils import FrappeTestCase
 
-from aetas_customization.aetas_customization.api.lead_webhook import _resolve_source
+from aetas_customization.aetas_customization.api.lead_webhook import DEFAULT_SOURCE, _resolve_source
 from aetas_customization.aetas_customization.patches import migrate_lead_source_to_utm_source
 from aetas_customization.lead.assignment import get_salespersons_for_store
 from aetas_customization.lead.followup import log_attempt
@@ -126,26 +128,33 @@ class TestAllocationFilter(FrappeTestCase):
 
 
 class TestWebhookSourceMapping(FrappeTestCase):
-    def tearDown(self):
-        frappe.db.rollback()
+    """_resolve_source only ever returns a UTM Source that exists, or None."""
+
+    def _resolve(self, raw_source, existing):
+        with (
+            patch.object(frappe.db, "exists", side_effect=lambda doctype, name: name in existing),
+            patch.object(frappe, "log_error") as self.log_error,
+        ):
+            return _resolve_source(raw_source)
 
     def test_known_source_preserved(self):
-        """Success: a payload source matching a UTM Source master is kept."""
-        if not frappe.db.exists("UTM Source", "Existing Customer"):
-            source_name = frappe.db.get_value("UTM Source", {}, "name")
-        else:
-            source_name = "Existing Customer"
-        if source_name:
-            self.assertEqual(_resolve_source(source_name), source_name)
+        """Happy Path: a payload source matching a UTM Source is kept."""
+        self.assertEqual(self._resolve(" Instagram ", {"Instagram", DEFAULT_SOURCE}), "Instagram")
+        self.log_error.assert_not_called()
 
     def test_unknown_source_falls_back(self):
-        """Edge Case: an unknown source falls back to 'Others'."""
-        self.assertEqual(_resolve_source("Definitely Not A Lead Source"), "Others")
+        """Edge Case: an unknown source falls back to the default."""
+        self.assertEqual(self._resolve("Not A Source", {DEFAULT_SOURCE}), DEFAULT_SOURCE)
 
     def test_blank_source_falls_back(self):
-        """Edge Case: blank/None source falls back to 'Others'."""
-        self.assertEqual(_resolve_source(None), "Others")
-        self.assertEqual(_resolve_source(""), "Others")
+        """Edge Case: a blank or None source falls back to the default."""
+        for blank in (None, "", "  "):
+            self.assertEqual(self._resolve(blank, {DEFAULT_SOURCE}), DEFAULT_SOURCE)
+
+    def test_missing_fallback_returns_none_and_logs(self):
+        """CRITICAL: with no default record the lead is kept without a source, not lost."""
+        self.assertIsNone(self._resolve("Not A Source", set()))
+        self.log_error.assert_called_once()
 
 
 class TestLeadUtmSource(FrappeTestCase):

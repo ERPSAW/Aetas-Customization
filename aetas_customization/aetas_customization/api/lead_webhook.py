@@ -26,6 +26,9 @@ import hmac
 import frappe
 from frappe import _
 
+# UTM Source given to an enquiry whose own source is blank or unknown.
+DEFAULT_SOURCE = "1. Walk-In"
+
 
 # ---------------------------------------------------------------------------
 # Public entry point — allow_guest=True because external systems call this
@@ -227,17 +230,25 @@ def _authenticate(headers: dict) -> str | None:
     return None
 
 
-def _resolve_source(raw_source: object) -> str:
+def _resolve_source(raw_source: object) -> str | None:
     """Map a payload source to an existing UTM Source, falling back to '1. Walk-In'.
 
-    Lead.utm_source is a Link to the UTM Source master, so we can only assign values
-    that already exist as UTM Source records; anything unknown falls back to
-    '1. Walk-In' (the pre-existing default).
+    Lead.utm_source is a Link to the UTM Source master, so a value with no matching
+    record would fail link validation and the enquiry would be lost. When the fallback
+    is missing too, return None: the lead is saved without a source, and the gap is
+    logged so the record can be added.
     """
     source = str(raw_source or "").strip()
     if source and frappe.db.exists("UTM Source", source):
         return source
-    return "1. Walk-In"
+    if frappe.db.exists("UTM Source", DEFAULT_SOURCE):
+        return DEFAULT_SOURCE
+
+    frappe.log_error(
+        title="Lead Webhook: fallback source missing",
+        message=f"UTM Source '{DEFAULT_SOURCE}' does not exist. Payload source: '{source}'.",
+    )
+    return None
 
 
 def _validate_required_fields(payload: dict) -> str | None:
