@@ -129,9 +129,9 @@ class TestWebhookSourceMapping(FrappeTestCase):
         frappe.db.rollback()
 
     def test_known_source_preserved(self):
-        """Success: a payload source matching a Lead Source master is kept."""
-        if not frappe.db.exists("Lead Source", "Existing Customer"):
-            source_name = frappe.db.get_value("Lead Source", {}, "name")
+        """Success: a payload source matching a UTM Source master is kept."""
+        if not frappe.db.exists("UTM Source", "Existing Customer"):
+            source_name = frappe.db.get_value("UTM Source", {}, "name")
         else:
             source_name = "Existing Customer"
         if source_name:

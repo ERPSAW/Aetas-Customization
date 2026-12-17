@@ -90,10 +90,10 @@ def resolve_customer(doc) -> None:
 
 def _default_lead_source() -> str | None:
     """Fallback source when a lead has none (Customer.custom_source is mandatory).
-    Prefer 'Others', else any existing Lead Source."""
-    if frappe.db.exists("Lead Source", "Others"):
+    Prefer 'Others', else any existing UTM Source."""
+    if frappe.db.exists("UTM Source", "Others"):
         return "Others"
-    return frappe.db.get_value("Lead Source", {}, "name")
+    return frappe.db.get_value("UTM Source", {}, "name")
 
 
 def _build_customer(doc):
