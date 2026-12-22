@@ -9,7 +9,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import getdate, nowdate
 
-from aetas_customization.aetas_customization.invoice_series_config import apply_series_config
+from aetas_customization.aetas_customization.invoice_series_config import apply_series_config, get_config
 
 class AETASMaterialReceiptNote(Document):
     def validate(self):
@@ -328,7 +328,13 @@ def create_purchase_invoice(mrn: str, values: dict | str) -> str:
             title=_("Invalid Item Code"),
         )
 
-    warehouse = frappe.db.get_value("Boutique", doc.location, "boutique_warehouse") if doc.location else None
+    # Item rows follow the warehouse of the chosen series, as on an invoice made
+    # in the form (which copies Set Warehouse into every row).  The MRN location
+    # is only the fallback for a series without one.
+    series_config = get_config("Purchase Invoice", values.get("naming_series"))
+    warehouse = (series_config.get("set_warehouse") if series_config else None) or (
+        frappe.db.get_value("Boutique", doc.location, "boutique_warehouse") if doc.location else None
+    )
     company = (
         frappe.db.get_value("Warehouse", warehouse, "company") if warehouse else None
     ) or frappe.defaults.get_user_default("Company")

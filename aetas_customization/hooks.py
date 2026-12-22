@@ -65,6 +65,15 @@ fixtures = [
                     "Sales Invoice-custom_custom_payment_split",
                     "Sales Invoice-custom_apply_insurance",
                     "Purchase Invoice-custom_aetas_mrn",
+                    "Supplier-custom_cin_number",
+                    "Supplier-custom_udmy_no",
+                    "Supplier-custom_bank_details",
+                    "Supplier-custom_bank_name",
+                    "Supplier-custom_bank_account_holder_name",
+                    "Supplier-custom_bank_account_number",
+                    "Supplier-custom_ifsc_code",
+                    "Sales Invoice-custom_mkt_settlement",
+                    "Supplier-custom_column_break_lreze"
                 ],
             ]
         ],
@@ -286,6 +295,9 @@ doc_events = {
             # Straight after it, so the rows are filled before ERPNext's
             # set_missing_values can stamp the company default on the blanks.
             "aetas_customization.aetas_customization.invoice_series_config.propagate_cost_center_to_items",
+            # Rows on the series warehouse before the serial naming below reads
+            # each row's store code, and before ERPNext picks the expense account.
+            "aetas_customization.aetas_customization.invoice_series_config.propagate_warehouse_to_items",
             "aetas_customization.aetas_customization.overrides.purchase_invoice.before_validate",
             # Shipping Address is entered by hand; remember it before ERPNext
             # gets a chance to derive one.

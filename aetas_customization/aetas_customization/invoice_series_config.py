@@ -253,6 +253,32 @@ def propagate_cost_center_to_items(doc, method=None):
 		row.cost_center = doc.cost_center
 
 
+def propagate_warehouse_to_items(doc, method=None):
+	"""Put every item row on the series warehouse.
+
+	`apply_series_config` resets the header `set_warehouse` to the series value
+	on save, but copying it into the rows is something only the form does
+	(transaction.js `set_warehouse` -> `autofill_warehouse`).  So a header the
+	user changed by hand came back to the series while the rows kept the hand
+	pick — and it is the row warehouse that stock and GL are posted against.
+
+	Unlike Cost Center there is no override to protect: the warehouse is series
+	driven, so every row follows it.  Returns are left alone, since a debit note
+	has to take stock out of the warehouse the original invoice put it in.
+	"""
+	if doc.docstatus != 0 or doc.get("is_return"):
+		return
+
+	config = get_config(doc.doctype, doc.naming_series)
+	warehouse = config.get("set_warehouse") if config else None
+	if not warehouse:
+		return
+
+	for row in doc.get("items") or []:
+		if row.get("warehouse") != warehouse:
+			row.warehouse = warehouse
+
+
 @frappe.whitelist()
 def get_series_defaults(document_type: str, naming_series: str) -> dict:
 	"""The invoice fields a series would set, keyed by invoice fieldname.
